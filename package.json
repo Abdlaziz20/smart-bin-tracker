@@ -1,12 +1,14 @@
 {
   "name": "smart-bin-tracker",
   "version": "1.0.0",
-  "description": "Application de suivi des poubelles intelligentes avec Google Maps",
+  "description": "Application de suivi des poubelles intelligentes avec Leaflet.js et Firebase",
   "private": true,
   "dependencies": {
-    "@react-google-maps/api": "^2.19.3",
+    "firebase": "^10.7.1",
+    "leaflet": "^1.9.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "react-leaflet": "^4.2.1",
     "react-scripts": "5.0.1",
     "web-vitals": "^2.1.4"
   },

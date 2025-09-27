@@ -15,8 +15,9 @@ const firebaseConfig = {
 
   appId: "1:745783585769:web:ea205fa62c4161a63db978",
 
-  measurementId: "G-D246CMZQR9"
+  measurementId: "G-D246CMZQR9",
 
+  databaseURL: "https://smart-recycle-hub-a984e-default-rtdb.europe-west1.firebasedatabase.app/"
 };
 
 // Initialiser Firebase
