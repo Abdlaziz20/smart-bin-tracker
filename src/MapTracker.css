@@ -422,35 +422,316 @@
   font-weight: bold !important;
 }
 
+/* 🧭 Routing controls styles */
+.routing-controls {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-toggle-button {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: all 0.3s ease;
+}
+
+.admin-toggle-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.admin-toggle-button.active {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+}
+
+.routing-button {
+  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: all 0.3s ease;
+  min-width: 200px;
+}
+
+.routing-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.routing-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.routing-button.user-route {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.routing-button.user-route-secondary {
+  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+  font-size: 13px;
+  padding: 10px 16px;
+  min-width: 180px;
+}
+
+.routing-button.municipal-route {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+}
+
+.routing-button.clear-route {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+}
+
+/* 🧭 Route information cards */
+.route-info-card {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  max-width: 350px;
+  max-height: 400px;
+  overflow-y: auto;
+  animation: slideInUp 0.3s ease-out;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.user-route-info {
+  border-left: 4px solid #4285f4;
+  background: linear-gradient(135deg, rgba(66, 133, 244, 0.1) 0%, rgba(66, 133, 244, 0.05) 100%);
+}
+
+.municipal-route-info {
+  border-left: 4px solid #e74c3c;
+  background: linear-gradient(135deg, rgba(231, 76, 60, 0.1) 0%, rgba(231, 76, 60, 0.05) 100%);
+}
+
+.route-info h4 {
+  margin: 0 0 15px 0;
+  color: #333;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.route-info p {
+  margin: 8px 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.route-distance {
+  font-weight: 600;
+  color: #2c3e50 !important;
+}
+
+.route-time {
+  font-style: italic;
+  color: #7f8c8d !important;
+}
+
+.route-start {
+  font-weight: 600;
+  color: #4285f4 !important;
+  background: rgba(66, 133, 244, 0.1);
+  padding: 8px;
+  border-radius: 6px;
+  margin: 10px 0;
+}
+
+.route-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.route-status .status-emoji {
+  font-size: 16px;
+}
+
+.route-status .status-text {
+  background: #44ff44;
+  color: white;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.route-bins-list {
+  margin-top: 15px;
+}
+
+.route-bins-list p {
+  font-weight: 600;
+  color: #2c3e50 !important;
+  margin-bottom: 8px;
+}
+
+.route-bins-list ol {
+  margin: 0;
+  padding-left: 20px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.route-bins-list li {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #666;
+}
+
+.route-instructions {
+  margin-top: 15px;
+  padding: 12px;
+  background: rgba(66, 133, 244, 0.1);
+  border-radius: 8px;
+  border-left: 4px solid #4285f4;
+}
+
+.route-instructions p {
+  margin: 0;
+  font-size: 13px;
+  color: #2c3e50;
+  line-height: 1.4;
+}
+
+/* Municipal center marker */
+.municipal-center-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Route waypoint markers */
+.route-waypoint-marker {
+  background: transparent !important;
+  border: none !important;
+  z-index: 1000;
+}
+
+/* Starting point marker */
+.starting-point-marker {
+  background: transparent !important;
+  border: none !important;
+  z-index: 1000;
+}
+
+/* 🧭 Route line styles */
+.user-route-line {
+  stroke-dasharray: 10, 5;
+  animation: dash 2s linear infinite;
+}
+
+.municipal-route-line {
+  stroke-dasharray: 20, 10;
+  animation: dash 3s linear infinite;
+}
+
+.route-segment {
+  stroke-dasharray: 5, 5;
+  animation: dash 1.5s linear infinite;
+}
+
+.return-route-line {
+  stroke-dasharray: 15, 10;
+  animation: dash 2.5s linear infinite;
+}
+
+@keyframes dash {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* Enhanced polyline styles for better visibility */
+.leaflet-interactive {
+  cursor: pointer;
+}
+
+/* Route line hover effects */
+.user-route-line:hover {
+  stroke-width: 7 !important;
+  opacity: 1 !important;
+}
+
+.municipal-route-line:hover {
+  stroke-width: 8 !important;
+  opacity: 1 !important;
+}
+
+.route-segment:hover {
+  stroke-width: 6 !important;
+  opacity: 1 !important;
+}
+
 /* Responsive design pour les contrôles */
 @media (max-width: 768px) {
   .map-container {
     height: 100vh;
     padding: 10px;
   }
-  
+
   .map-wrapper {
     height: 70vh;
     width: 100%;
   }
-  
+
   .location-controls {
     top: 10px;
     right: 10px;
   }
-  
-  .location-button {
+
+  .routing-controls {
+    top: 10px;
+    left: 10px;
+  }
+
+  .location-button,
+  .routing-button {
     padding: 10px 16px;
     font-size: 13px;
   }
-  
-  .nearest-bin-card {
+
+  .routing-button {
+    min-width: 150px;
+  }
+
+  .nearest-bin-card,
+  .route-info-card {
     bottom: 10px;
     left: 10px;
     right: 10px;
     max-width: none;
+    max-height: 300px;
   }
-  
+
+  .route-info-card {
+    bottom: 10px;
+    right: 10px;
+    left: 10px;
+  }
+
   .location-error,
   .location-info {
     max-width: 200px;

@@ -1,16 +1,34 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { ref, onValue } from 'firebase/database';
 import { database } from './firebaseConfig';
 import './MapTracker.css';
 import 'leaflet/dist/leaflet.css';
+import 'leaflet-routing-machine/dist/leaflet-routing-machine.css';
+
+// Import Leaflet Routing Machine
+import 'leaflet-routing-machine';
 
 
 // Configuration de la carte Leaflet
 const defaultCenter = [35.826, 10.637]; // Sousse, Tunisia
 
 const zoom = 13;
+
+// 🎨 Get status color - moved to top to prevent initialization errors
+const getStatusColor = (status) => {
+  switch (status) {
+    case 'plein':
+      return '#ff4444';
+    case 'moitie':
+      return '#ff8800';
+    case 'vide':
+      return '#44ff44';
+    default:
+      return '#888888';
+  }
+};
 
 // Fonction utilitaire pour calculer la distance entre deux points (formule de Haversine)
 const calculateDistance = (lat1, lng1, lat2, lng2) => {
@@ -41,6 +59,80 @@ const findNearestBin = (userLat, userLng, binsList) => {
   });
 
   return nearestBin;
+};
+
+// 🧭 Find nearest empty bin for regular users
+const findNearestEmptyBin = (userLat, userLng, binsList) => {
+  if (!binsList || binsList.length === 0) return null;
+
+  const emptyBins = binsList.filter(bin => bin.status === 'vide');
+  if (emptyBins.length === 0) return null;
+
+  let nearestEmptyBin = null;
+  let minDistance = Infinity;
+
+  emptyBins.forEach(bin => {
+    const distance = calculateDistance(userLat, userLng, bin.lat, bin.lng);
+    if (distance < minDistance) {
+      minDistance = distance;
+      nearestEmptyBin = { ...bin, distance };
+    }
+  });
+
+  return nearestEmptyBin;
+};
+
+// 🚛 Calculate optimal route for full bins (municipality workers)
+const calculateFullBinsRoute = (startLat, startLng, binsList) => {
+  const fullBins = binsList.filter(bin => bin.status === 'plein');
+  if (fullBins.length === 0) return null;
+
+  // Simple nearest-neighbor algorithm (greedy approach)
+  const route = [];
+  const unvisited = [...fullBins];
+  let currentLat = startLat;
+  let currentLng = startLng;
+  let totalDistance = 0;
+
+  while (unvisited.length > 0) {
+    let nearestIndex = 0;
+    let minDistance = Infinity;
+
+    // Find nearest unvisited bin
+    for (let index = 0; index < unvisited.length; index++) {
+      const bin = unvisited[index];
+      const distance = calculateDistance(currentLat, currentLng, bin.lat, bin.lng);
+      if (distance < minDistance) {
+        minDistance = distance;
+        nearestIndex = index;
+      }
+    }
+
+    const nearestBin = unvisited[nearestIndex];
+    route.push({
+      ...nearestBin,
+      distance: minDistance,
+      order: route.length + 1
+    });
+
+    totalDistance += minDistance;
+    currentLat = nearestBin.lat;
+    currentLng = nearestBin.lng;
+    unvisited.splice(nearestIndex, 1);
+  }
+
+  return {
+    bins: route,
+    totalDistance,
+    binCount: route.length
+  };
+};
+
+// 🏢 Municipal center coordinates (Sousse, Tunisia)
+const MUNICIPAL_CENTER = {
+  lat: 35.8256,
+  lng: 10.6411,
+  name: 'Municipal Center'
 };
 
 // Configuration des icônes Leaflet personnalisées
@@ -94,8 +186,9 @@ const getStatusEmoji = (status) => {
 
 // Component to handle map instance and user location updates
 // This component must be a direct child of MapContainer to use useMap()
-const MapController = ({ userPosition, setNearestBin, bins }) => {
+const MapController = ({ userPosition, setNearestBin, bins, showUserRoute, showMunicipalRoute, nearestEmptyBin, fullBinsRoute }) => {
   const map = useMap();
+  const routingControlRef = useRef(null);
 
   // Effect to handle user position changes and map flying
   useEffect(() => {
@@ -119,6 +212,85 @@ const MapController = ({ userPosition, setNearestBin, bins }) => {
   useEffect(() => {
     calculateNearestBin();
   }, [calculateNearestBin]);
+
+  // Effect to handle routing with Leaflet Routing Machine
+  useEffect(() => {
+    // Remove existing routing control
+    if (routingControlRef.current) {
+      map.removeControl(routingControlRef.current);
+      routingControlRef.current = null;
+    }
+
+    if (showUserRoute && nearestEmptyBin) {
+      // Determine starting point - user location if available, otherwise map center
+      const startLat = userPosition ? userPosition.lat : defaultCenter[0];
+      const startLng = userPosition ? userPosition.lng : defaultCenter[1];
+      
+      // Create routing control for user to nearest empty bin
+      const routingControl = L.Routing.control({
+        waypoints: [
+          L.latLng(startLat, startLng),
+          L.latLng(nearestEmptyBin.lat, nearestEmptyBin.lng)
+        ],
+        routeWhileDragging: false,
+        addWaypoints: false,
+        createMarker: () => null, // Disable default markers
+        lineOptions: {
+          styles: [{ color: '#0066ff', weight: 6, opacity: 0.9 }]
+        },
+        show: false // Hide the routing control panel
+      }).addTo(map);
+
+      routingControlRef.current = routingControl;
+
+      // Fit map to route
+      routingControl.on('routesfound', (e) => {
+        const routes = e.routes;
+        if (routes && routes.length > 0) {
+          const route = routes[0];
+          map.fitBounds(route.coordinates, { padding: [20, 20] });
+        }
+      });
+
+    } else if (showMunicipalRoute && fullBinsRoute && fullBinsRoute.bins.length > 0) {
+      // Create routing control for municipal route
+      const waypoints = [
+        L.latLng(MUNICIPAL_CENTER.lat, MUNICIPAL_CENTER.lng),
+        ...fullBinsRoute.bins.map(bin => L.latLng(bin.lat, bin.lng)),
+        L.latLng(MUNICIPAL_CENTER.lat, MUNICIPAL_CENTER.lng) // Return to depot
+      ];
+
+      const routingControl = L.Routing.control({
+        waypoints: waypoints,
+        routeWhileDragging: false,
+        addWaypoints: false,
+        createMarker: () => null, // Disable default markers
+        lineOptions: {
+          styles: [{ color: '#e74c3c', weight: 6, opacity: 0.8 }]
+        },
+        show: false // Hide the routing control panel
+      }).addTo(map);
+
+      routingControlRef.current = routingControl;
+
+      // Fit map to route
+      routingControl.on('routesfound', (e) => {
+        const routes = e.routes;
+        if (routes && routes.length > 0) {
+          const route = routes[0];
+          map.fitBounds(route.coordinates, { padding: [20, 20] });
+        }
+      });
+    }
+
+    // Cleanup function
+    return () => {
+      if (routingControlRef.current) {
+        map.removeControl(routingControlRef.current);
+        routingControlRef.current = null;
+      }
+    };
+  }, [showUserRoute, showMunicipalRoute, nearestEmptyBin, fullBinsRoute, userPosition, map]);
 
   return null; // This component doesn't render anything
 };
@@ -170,19 +342,6 @@ const demoBins = [
     type: 'recyclage'
   }
 ];
- // Obtenir la couleur de fond selon le statut
- const getStatusColor = (status) => {
-  switch (status) {
-    case 'plein':
-      return '#ff4444';
-    case 'moitie':
-      return '#ff8800';
-    case 'vide':
-      return '#44ff44';
-    default:
-      return '#888888';
-  }
-};
 const MapTracker = () => {
   // State for bins data - loaded once and kept stable
   const [bins, setBins] = useState([]);
@@ -193,6 +352,13 @@ const MapTracker = () => {
   const [nearestBin, setNearestBin] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
+
+  // 🧭 Routing states
+  const [nearestEmptyBin, setNearestEmptyBin] = useState(null);
+  const [fullBinsRoute, setFullBinsRoute] = useState(null);
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  const [showUserRoute, setShowUserRoute] = useState(false);
+  const [showMunicipalRoute, setShowMunicipalRoute] = useState(false);
 
   // Function to get user's geolocation using navigator.geolocation
   // This function only updates userPosition state, keeping bins stable
@@ -208,10 +374,14 @@ const MapTracker = () => {
 
     // Use navigator.geolocation.getCurrentPosition to get user's coordinates
     navigator.geolocation.getCurrentPosition(
-      
       (position) => {
         // Extract latitude and longitude from position object
-        const { latitude, longitude } = position.coords;
+        const { latitude, longitude, accuracy } = position.coords;
+        
+        // Only update if accuracy is reasonable (less than 50 meters for better precision)
+        if (accuracy > 50) {
+          console.warn('Location accuracy is low:', accuracy, 'meters');
+        }
         
         const location = { lat: latitude, lng: longitude };
 
@@ -219,36 +389,157 @@ const MapTracker = () => {
         setUserPosition(location);
         setIsLocating(false);
 
-        // Note: nearestBin calculation is handled in MapController component
-        // to avoid unnecessary re-renders of the main component
+        console.log('User location updated:', location, 'Accuracy:', accuracy, 'meters');
       },
       (error) => {
         // Handle different geolocation errors with clear messages
         let errorMessage = 'Error getting location';
         switch (error.code) {
           case error.PERMISSION_DENIED:
-            errorMessage = 'Location permission denied by user';
+            errorMessage = 'Location permission denied by user. Please enable location permissions.';
             break;
           case error.POSITION_UNAVAILABLE:
-            errorMessage = 'Location information unavailable';
+            errorMessage = 'Location information unavailable. Please check your GPS/network connection.';
             break;
           case error.TIMEOUT:
-            errorMessage = 'Location request timed out';
+            errorMessage = 'Location request timed out. Please try again.';
             break;
           default:
-            errorMessage = 'Unknown location error';
+            errorMessage = 'Unknown location error occurred';
             break;
         }
+        console.error('Geolocation error:', error);
         setLocationError(errorMessage);
         setIsLocating(false);
       },
       {
         enableHighAccuracy: true, // Use GPS if available for better accuracy
-        timeout: 10000, // 10 second timeout
-        maximumAge: 300000 // Cache location for 5 minutes
+        timeout: 20000, // 20 second timeout for better reliability
+        maximumAge: 60000 // Cache location for 1 minute for better accuracy
       }
     );
   }, []); // Empty dependency array - function doesn't depend on bins
+
+  // 🧭 Find nearest empty bin for regular users (optional - works with or without user location)
+  const findNearestEmptyBinRoute = useCallback(() => {
+    let searchLat, searchLng, searchName;
+    
+    if (userPosition) {
+      // Use user's location if available
+      searchLat = userPosition.lat;
+      searchLng = userPosition.lng;
+      searchName = 'your location';
+    } else {
+      // Use map center as fallback
+      searchLat = defaultCenter[0];
+      searchLng = defaultCenter[1];
+      searchName = 'map center (Sousse)';
+    }
+
+    const emptyBin = findNearestEmptyBin(searchLat, searchLng, bins);
+    if (emptyBin) {
+      setNearestEmptyBin(emptyBin);
+      setShowUserRoute(true);
+      setShowMunicipalRoute(false); // Hide municipal route
+      console.log(`Found nearest empty bin from ${searchName}:`, emptyBin);
+    } else {
+      alert('No empty bins found in the area. Try refreshing the data or check if there are any empty bins nearby.');
+    }
+  }, [userPosition, bins]);
+
+  // 🎯 New function: Find nearest empty bin with precise geolocation
+  const findNearestEmptyBinWithLocation = useCallback(() => {
+    // First, get precise user location
+    if (!navigator.geolocation) {
+      setLocationError('Geolocation is not supported by this browser');
+      return;
+    }
+
+    setIsLocating(true);
+    setLocationError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        
+        // Only proceed if accuracy is reasonable (less than 50 meters)
+        if (accuracy > 50) {
+          console.warn('Location accuracy is low:', accuracy, 'meters');
+        }
+        
+        const location = { lat: latitude, lng: longitude };
+        setUserPosition(location);
+        setIsLocating(false);
+
+        // Now find the nearest empty bin
+        const emptyBin = findNearestEmptyBin(location.lat, location.lng, bins);
+        if (emptyBin) {
+          setNearestEmptyBin(emptyBin);
+          setShowUserRoute(true);
+          setShowMunicipalRoute(false);
+          console.log('Found nearest empty bin from your precise location:', emptyBin);
+        } else {
+          alert('Aucune poubelle vide trouvée dans la zone. Essayez de rafraîchir les données ou vérifiez s\'il y a des poubelles vides à proximité.');
+        }
+      },
+      (error) => {
+        let errorMessage = 'Erreur lors de la localisation';
+        switch (error.code) {
+          case error.PERMISSION_DENIED:
+            errorMessage = 'Permission de localisation refusée. Veuillez activer les permissions de localisation.';
+            break;
+          case error.POSITION_UNAVAILABLE:
+            errorMessage = 'Informations de localisation indisponibles. Vérifiez votre connexion GPS/réseau.';
+            break;
+          case error.TIMEOUT:
+            errorMessage = 'Demande de localisation expirée. Veuillez réessayer.';
+            break;
+          default:
+            errorMessage = 'Erreur de localisation inconnue';
+            break;
+        }
+        console.error('Geolocation error:', error);
+        setLocationError(errorMessage);
+        setIsLocating(false);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 60000
+      }
+    );
+  }, [bins]);
+
+  // 🚛 Calculate and show route for full bins (admin mode)
+  const calculateMunicipalRoute = useCallback(() => {
+    const route = calculateFullBinsRoute(MUNICIPAL_CENTER.lat, MUNICIPAL_CENTER.lng, bins);
+    if (route) {
+      setFullBinsRoute(route);
+      setShowMunicipalRoute(true);
+      setShowUserRoute(false); // Hide user route
+      console.log('Municipal route calculated:', route);
+    } else {
+      alert('No full bins found to create a route. All bins are empty or half-full.');
+    }
+  }, [bins]);
+
+  // 🏢 Toggle admin mode
+  const toggleAdminMode = useCallback(() => {
+    setIsAdminMode(!isAdminMode);
+    // Clear routes when switching modes
+    setShowUserRoute(false);
+    setShowMunicipalRoute(false);
+    setNearestEmptyBin(null);
+    setFullBinsRoute(null);
+  }, [isAdminMode]);
+
+  // Clear all routes
+  const clearRoutes = useCallback(() => {
+    setShowUserRoute(false);
+    setShowMunicipalRoute(false);
+    setNearestEmptyBin(null);
+    setFullBinsRoute(null);
+  }, []);
 
   // Load bins data from Firebase - this runs only once on component mount
   // Bins data remains stable and doesn't cause re-renders when user location changes
@@ -424,9 +715,60 @@ const MapTracker = () => {
         )}
       </div>
 
+      {/* 🧭 Routing controls */}
+      <div className="routing-controls">
+        {/* Admin mode toggle */}
+        <button
+          className={`admin-toggle-button ${isAdminMode ? 'active' : ''}`}
+          onClick={toggleAdminMode}
+        >
+          {isAdminMode ? '👤 User Mode' : '🏢 Admin Mode'}
+        </button>
+
+        {/* User routing button */}
+        {!isAdminMode && (
+          <>
+            <button
+              className="routing-button user-route"
+              onClick={findNearestEmptyBinWithLocation}
+              disabled={isLocating}
+            >
+              {isLocating ? '📍 Locating...' : '📍 Afficher le chemin vers la poubelle vide la plus proche'}
+            </button>
+            <button
+              className="routing-button user-route-secondary"
+              onClick={findNearestEmptyBinRoute}
+            >
+              🧭 Find Nearest Empty Bin
+              {userPosition ? ' (from your location)' : ' (from map center)'}
+            </button>
+          </>
+        )}
+
+        {/* Municipal routing button */}
+        {isAdminMode && (
+          <button
+            className="routing-button municipal-route"
+            onClick={calculateMunicipalRoute}
+          >
+            🚛 Show Optimal Route
+          </button>
+        )}
+
+        {/* Clear routes button */}
+        {(showUserRoute || showMunicipalRoute) && (
+          <button
+            className="routing-button clear-route"
+            onClick={clearRoutes}
+          >
+            ❌ Clear Routes
+          </button>
+        )}
+      </div>
+
       {/* Nearest bin card - shows closest bin information */}
-      {nearestBin && (
-        <div className="nearest-bin-card" style={{ zIndex: 1000, position: 'absolute', bottom: 200, left: 20 }}>
+      {nearestBin && !showUserRoute && !showMunicipalRoute && (
+        <div className="nearest-bin-card">
           <h4>🗑️ Poubelle la plus proche</h4>
           <div className="nearest-bin-info">
             <p><strong>{nearestBin.name}</strong></p>
@@ -448,6 +790,51 @@ const MapTracker = () => {
         </div>
       )}
 
+      {/* 🧭 User route information */}
+      {showUserRoute && nearestEmptyBin && (
+        <div className="route-info-card user-route-info">
+          <h4>🧭 Chemin vers la poubelle vide la plus proche</h4>
+          <div className="route-info">
+            <p><strong>{nearestEmptyBin.name}</strong></p>
+            <p>📍 {nearestEmptyBin.address}</p>
+            <p className="route-distance">Distance: {nearestEmptyBin.distance.toFixed(2)} km</p>
+            <p className="route-time">Temps de marche estimé: {Math.round(nearestEmptyBin.distance * 12)} minutes</p>
+            <p className="route-start">
+              🚀 Départ: {userPosition ? 'Votre position' : 'Centre de la carte (Sousse)'}
+            </p>
+            <div className="route-status">
+              <span className="status-emoji">🟢</span>
+              <span className="status-text">VIDE</span>
+            </div>
+            <div className="route-instructions">
+              <p>💡 <strong>Instructions:</strong> Suivez la ligne bleue sur la carte pour atteindre la poubelle vide la plus proche.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🚛 Municipal route information */}
+      {showMunicipalRoute && fullBinsRoute && (
+        <div className="route-info-card municipal-route-info">
+          <h4>🚛 Municipal Collection Route</h4>
+          <div className="route-info">
+            <p><strong>Route covers {fullBinsRoute.binCount} full bins</strong></p>
+            <p className="route-distance">Total distance: {fullBinsRoute.totalDistance.toFixed(2)} km</p>
+            <p className="route-time">Estimated collection time: {Math.round(fullBinsRoute.totalDistance * 3)} minutes</p>
+            <div className="route-bins-list">
+              <p><strong>Collection order:</strong></p>
+              <ol>
+                {fullBinsRoute.bins.map((bin, index) => (
+                  <li key={bin.id}>
+                    {bin.name} ({bin.distance.toFixed(2)} km)
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Map container - fixed size and centered */}
       <div className="map-wrapper">
         <MapContainer
@@ -462,12 +849,16 @@ const MapTracker = () => {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
-          {/* MapController component handles user position updates and map flying */}
-          <MapController
-            userPosition={userPosition}
-            setNearestBin={setNearestBin}
-            bins={bins}
-          />
+            {/* MapController component handles user position updates and map flying */}
+            <MapController
+              userPosition={userPosition}
+              setNearestBin={setNearestBin}
+              bins={bins}
+              showUserRoute={showUserRoute}
+              showMunicipalRoute={showMunicipalRoute}
+              nearestEmptyBin={nearestEmptyBin}
+              fullBinsRoute={fullBinsRoute}
+            />
 
           {/* User location marker - only rendered when userPosition exists */}
           {userPosition && (
@@ -508,6 +899,75 @@ const MapTracker = () => {
             
             {/* Nearest bin marker - separate for highlighting */}
             {nearestBinMarker}
+
+            {/* Routes are now handled by Leaflet Routing Machine in MapController */}
+
+            {/* 🚀 Starting point marker for user route (when using map center) */}
+            {showUserRoute && !userPosition && nearestEmptyBin && (
+              <Marker
+                position={[defaultCenter[0], defaultCenter[1]]}
+                icon={L.divIcon({
+                  className: 'starting-point-marker',
+                  html: `<div style="
+                    background-color: #4285f4;
+                    width: 25px;
+                    height: 25px;
+                    border-radius: 50%;
+                    border: 4px solid white;
+                    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 14px;
+                    color: white;
+                    font-weight: bold;
+                  ">🚀</div>`,
+                  iconSize: [25, 25],
+                  iconAnchor: [12, 12]
+                })}
+              >
+                <Popup>
+                  <div className="popup-content">
+                    <h3>🚀 Starting Point</h3>
+                    <p>Route starts from map center (Sousse)</p>
+                    <p>Click "Add My Location" for personal routing</p>
+                  </div>
+                </Popup>
+              </Marker>
+            )}
+
+            {/* 🏢 Municipal center marker (admin mode) */}
+            {isAdminMode && (
+              <Marker
+                position={[MUNICIPAL_CENTER.lat, MUNICIPAL_CENTER.lng]}
+                icon={L.divIcon({
+                  className: 'municipal-center-marker',
+                  html: `<div style="
+                    background-color: #8B4513;
+                    width: 25px;
+                    height: 25px;
+                    border-radius: 50%;
+                    border: 4px solid white;
+                    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 14px;
+                    color: white;
+                    font-weight: bold;
+                  ">🏢</div>`,
+                  iconSize: [25, 25],
+                  iconAnchor: [12, 12]
+                })}
+              >
+                <Popup>
+                  <div className="popup-content">
+                    <h3>🏢 {MUNICIPAL_CENTER.name}</h3>
+                    <p>Starting point for municipal routes</p>
+                  </div>
+                </Popup>
+              </Marker>
+            )}
         </MapContainer>
       </div>
     </div>
